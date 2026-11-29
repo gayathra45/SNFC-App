@@ -360,7 +360,7 @@ export default function SettingsScreen() {
             onChangeText={setCustomUrl}
             autoCapitalize="none"
             autoCorrect={false}
-            placeholder="http://192.168.x.x:5000"
+            placeholder="https://sanasa-insurance-api.onrender.com"
             placeholderTextColor="#94A3B8"
           />
         </View>
