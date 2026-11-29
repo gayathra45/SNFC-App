@@ -11,7 +11,7 @@
 
 <!-- Modern Call-To-Action Button Pills -->
 <p align="center">
-  <a href="https://github.com/gayathra45/SNFC-App/releases/latest/download/Sanasa-NFC-Writer.apk" target="_blank">
+  <a href="https://expo.dev/accounts/gayathra45/projects/s-nfc-writer/builds/ebe24e03-d0c8-40e2-b34c-2b8176c91676" target="_blank">
     <img src="https://img.shields.io/badge/💳_DOWNLOAD_S--NFC_WRITER_APK-3b82f6?style=for-the-badge&logo=nfc&logoColor=white" alt="Download S-NFC Writer APK" />
   </a>
   &nbsp;
@@ -102,8 +102,8 @@ graph TB
 | **Version** | `1.0.0` (Build `1`) |
 | **SDK Framework** | React Native `0.88.1` / Expo SDK `58.0.22` |
 | **Target OS** | Android 7.0+ (API Level 24 to 36) |
-| **Direct APK Download Link** | **[Download S-NFC Writer APK](https://expo.dev/artifacts/eas/9MZiZQmaqUOeg9vAiVoMKB-lYP_PA3yLlkIsk6k2anA.apk)** |
-| **EAS Cloud Build Verification** | [Build c616d569 on Expo Cloud](https://expo.dev/accounts/gayathra45/projects/s-nfc-writer/builds/c616d569-a872-4596-97c3-e2b18c873767) |
+| **Direct APK Download Link** | **[Download S-NFC Writer APK](https://expo.dev/accounts/gayathra45/projects/s-nfc-writer/builds/ebe24e03-d0c8-40e2-b34c-2b8176c91676)** |
+| **EAS Cloud Build Verification** | [Build ebe24e03 on Expo Cloud](https://expo.dev/accounts/gayathra45/projects/s-nfc-writer/builds/ebe24e03-d0c8-40e2-b34c-2b8176c91676) |
 | **Dedicated GitHub Repository** | [https://github.com/gayathra45/SNFC-App](https://github.com/gayathra45/SNFC-App) |
 | **Main Insurance System Repository**| [https://github.com/gayathra45/SanasaInsuarance](https://github.com/gayathra45/SanasaInsuarance) |
 
