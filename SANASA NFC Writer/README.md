@@ -11,7 +11,7 @@
     <img src="https://img.shields.io/badge/💳_DOWNLOAD_S--NFC_WRITER_APK-3b82f6?style=for-the-badge&logo=nfc&logoColor=white" alt="Download S-NFC Writer APK" />
   </a>
   &nbsp;
-  <a href="https://expo.dev/artifacts/eas/s4TXp2v686487RuygP7EmwNWwfV59IdjhFDWxos-REQ.apk" target="_blank">
+  <a href="https://expo.dev/accounts/gayathra45/projects/sclaim-go/builds/041a35fc-32c6-42e1-b380-29b9f4d4b0a6" target="_blank">
     <img src="https://img.shields.io/badge/📱_DOWNLOAD_SCLAIM_GO_APK-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download SClaim Go APK" />
   </a>
   &nbsp;
