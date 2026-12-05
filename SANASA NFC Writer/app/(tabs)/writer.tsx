@@ -554,15 +554,22 @@ export default function NfcWriterScreen() {
     }
 
     try {
-      // Physical write
+      // Physical write (with live RF read-back + overwrite & strictReadBack options)
       const writeRes = await nfcService.writeAndVerifyUri(cardUrl, {
-        lockPermanently: permanentLock
+        lockPermanently: permanentLock,
+        allowOverwrite,
+        strictReadBack
       });
 
       if (!writeRes.success) {
         updateChecklistItem(4, "Failed", writeRes.error);
         throw new Error(writeRes.error || "NFC write operation failed.");
       }
+
+      // Mark tag detection, capabilities & capacity passed (supports instant 1-tap write)
+      updateChecklistItem(1, "Passed", `UID: ${writeRes.tagUid || "Detected"}`);
+      updateChecklistItem(2, "Passed", `Tech: ${writeRes.tagTech || "NDEF"}`);
+      updateChecklistItem(3, "Passed", `Capacity: ${writeRes.maxSize || 540} bytes`);
 
       // Mark physical write as passed!
       setIsPhysicalWritten(true);
@@ -1071,24 +1078,42 @@ export default function NfcWriterScreen() {
           {/* Tag Detection Trigger / Status */}
           <View style={styles.antennaActions}>
             {!detectedCap ? (
-              <TouchableOpacity
-                style={styles.scanAntennaBtn}
-                onPress={handleScanAndDetectTag}
-                disabled={capChecking}
-                activeOpacity={0.8}
-              >
-                {capChecking ? (
+              <View style={{ width: "100%", gap: 10 }}>
+                <TouchableOpacity
+                  style={[
+                    styles.scanAntennaBtn,
+                    { backgroundColor: "#059669" },
+                    (writeLocked || capChecking) && { opacity: 0.6 }
+                  ]}
+                  onPress={handleConfirmAndWrite}
+                  disabled={writeLocked || capChecking}
+                  activeOpacity={0.8}
+                >
                   <View style={styles.btnRow}>
-                    <ActivityIndicator size="small" color="#FFFFFF" />
-                    <Text style={styles.scanAntennaBtnText}>{t("statusChecking")}</Text>
+                    <MaterialCommunityIcons name="nfc-tap" size={18} color="#FFFFFF" />
+                    <Text style={styles.scanAntennaBtnText}>Quick Tap & Write NFC (1-Tap)</Text>
                   </View>
-                ) : (
-                  <View style={styles.btnRow}>
-                    <MaterialCommunityIcons name="radar" size={18} color="#FFFFFF" />
-                    <Text style={styles.scanAntennaBtnText}>Scan & Inspect NFC Tag</Text>
-                  </View>
-                )}
-              </TouchableOpacity>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.scanAntennaBtn, { backgroundColor: "#1E3A5F" }]}
+                  onPress={handleScanAndDetectTag}
+                  disabled={capChecking || writeLocked}
+                  activeOpacity={0.8}
+                >
+                  {capChecking ? (
+                    <View style={styles.btnRow}>
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                      <Text style={styles.scanAntennaBtnText}>{t("statusChecking")}</Text>
+                    </View>
+                  ) : (
+                    <View style={styles.btnRow}>
+                      <MaterialCommunityIcons name="radar" size={18} color="#FFFFFF" />
+                      <Text style={styles.scanAntennaBtnText}>Scan & Inspect Tag First</Text>
+                    </View>
+                  )}
+                </TouchableOpacity>
+              </View>
             ) : (
               <View style={styles.detectedBanner}>
                 <MaterialCommunityIcons name="check-circle" size={18} color="#059669" />

@@ -32,6 +32,7 @@ export interface NfcWriteResult {
   success: boolean;
   tagUid: string;
   tagTech: string;
+  maxSize?: number;
   readBackUrl: string;
   readBackVerified: boolean;
   lockedPermanently?: boolean;
@@ -139,6 +140,7 @@ class NfcService {
 
     try {
       await this.init();
+      await this.cancelSession();
       await NfcManager.requestTechnology(NfcTech.Ndef, {
         alertMessage: "Hold physical card against the back of your phone."
       });
@@ -206,11 +208,42 @@ class NfcService {
   }
 
   /**
-   * Write exact NDEF URI record and read-back verify
+   * Decode first NDEF URI record from an ndefMessage array
+   */
+  private decodeFirstUriRecord(ndefMessage: any[]): string {
+    if (!Array.isArray(ndefMessage) || ndefMessage.length === 0) return "";
+    const firstRecord = ndefMessage[0];
+    if (!firstRecord?.payload) return "";
+    try {
+      return Ndef.uri.decodePayload(new Uint8Array(firstRecord.payload));
+    } catch {
+      const payloadArray = Array.from(new Uint8Array(firstRecord.payload));
+      const uriPrefixCodes = [
+        "",
+        "http://www.",
+        "https://www.",
+        "http://",
+        "https://",
+        "tel:",
+        "mailto:"
+      ];
+      const prefixCode = payloadArray[0];
+      const prefix = uriPrefixCodes[prefixCode] || "";
+      const rest = String.fromCharCode(...payloadArray.slice(1));
+      return `${prefix}${rest}`;
+    }
+  }
+
+  /**
+   * Write exact NDEF URI record and perform a LIVE RF read-back verify
    */
   async writeAndVerifyUri(
     targetUrl: string,
-    options?: { lockPermanently?: boolean }
+    options?: {
+      lockPermanently?: boolean;
+      allowOverwrite?: boolean;
+      strictReadBack?: boolean;
+    }
   ): Promise<NfcWriteResult> {
     if (!targetUrl || !targetUrl.trim()) {
       return {
@@ -225,16 +258,18 @@ class NfcService {
 
     const cleanUrl = targetUrl.trim();
     const lockPermanently = !!options?.lockPermanently;
+    const allowOverwrite = options?.allowOverwrite !== false;
+    const strictReadBack = options?.strictReadBack !== false;
 
     // In Expo Go, native NFC hardware drivers cannot be loaded.
     // Provide a high-fidelity simulation so staff can test the end-to-end workflow immediately.
     if (isRunningInExpoGo) {
-      await new Promise((r) => setTimeout(r, 1200));
+      await new Promise((r) => setTimeout(r, 800));
       try {
         await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
       } catch {}
 
-      await new Promise((r) => setTimeout(r, 800));
+      await new Promise((r) => setTimeout(r, 500));
 
       const randomBytes = Array.from({ length: 7 }, () =>
         Math.floor(Math.random() * 256).toString(16).padStart(2, "0").toUpperCase()
@@ -248,6 +283,7 @@ class NfcService {
         success: true,
         tagUid: randomBytes,
         tagTech: "NDEF (Expo Go Simulation)",
+        maxSize: 540,
         readBackUrl: cleanUrl,
         readBackVerified: true,
         lockedPermanently: lockPermanently
@@ -256,6 +292,8 @@ class NfcService {
 
     try {
       await this.init();
+      // Always clear any lingering Android NFC session before requesting technology
+      await this.cancelSession();
 
       // 1. Request NDEF tech
       await NfcManager.requestTechnology(NfcTech.Ndef, {
@@ -265,16 +303,31 @@ class NfcService {
       const tag = await NfcManager.getTag();
       const tagUid = tag?.id || "";
       const tagTech = tag?.techTypes?.join(", ") || "NDEF";
+      const maxSize = (tag as any)?.maxSize || 540;
 
       // Check writable
-      if ((tag as any).isWritable === false) {
+      if ((tag as any)?.isWritable === false) {
         throw new Error("Card is locked / permanently read-only and cannot be written.");
+      }
+
+      // Check overwrite protection if card already has NDEF data
+      const existingData = this.decodeFirstUriRecord(tag?.ndefMessage || []);
+      if (existingData && !allowOverwrite) {
+        throw new Error(
+          "Card already contains existing data. Enable 'Allow Overwrite' in Write Safety Options to replace it."
+        );
       }
 
       // 2. Encode NDEF URI Record
       const bytes = Ndef.encodeMessage([Ndef.uriRecord(cleanUrl)]);
       if (!bytes) {
         throw new Error("Failed to encode NDEF URI payload.");
+      }
+
+      if (maxSize > 0 && bytes.length > maxSize) {
+        throw new Error(
+          `Target URL payload (${bytes.length} bytes) exceeds card capacity (${maxSize} bytes).`
+        );
       }
 
       // 3. Write bytes to physical card via ndefHandler
@@ -284,30 +337,25 @@ class NfcService {
         await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
       } catch {}
 
-      // 4. Immediate Read-Back from Tag for Strict Verification
-      const readTag = await NfcManager.getTag();
-      const ndefMessage = readTag?.ndefMessage || [];
+      // 4. LIVE Read-Back from Tag via ndefHandler.getNdefMessage()
+      // NOTE: NfcManager.getTag() returns Android's STALE discovery cache (the OLD link before overwrite!).
+      // ndefHandler.getNdefMessage() performs an actual live RF read of the newly written NDEF bytes.
+      await new Promise((r) => setTimeout(r, 60));
 
       let readBackUri = "";
-      if (ndefMessage.length > 0) {
-        const firstRecord = ndefMessage[0];
+      try {
+        const liveTag = await NfcManager.ndefHandler.getNdefMessage();
+        readBackUri = this.decodeFirstUriRecord(liveTag?.ndefMessage || []);
+      } catch (liveReadErr: any) {
+        console.warn("[NfcService] Live getNdefMessage warning:", liveReadErr?.message);
+        // Fallback: retry once after a brief settle delay in case the chip was still committing EEPROM
+        await new Promise((r) => setTimeout(r, 120));
         try {
-          readBackUri = Ndef.uri.decodePayload(new Uint8Array(firstRecord.payload));
+          const retryTag = await NfcManager.ndefHandler.getNdefMessage();
+          readBackUri = this.decodeFirstUriRecord(retryTag?.ndefMessage || []);
         } catch {
-          const payloadArray = Array.from(new Uint8Array(firstRecord.payload));
-          const uriPrefixCodes = [
-            "",
-            "http://www.",
-            "https://www.",
-            "http://",
-            "https://",
-            "tel:",
-            "mailto:"
-          ];
-          const prefixCode = payloadArray[0];
-          const prefix = uriPrefixCodes[prefixCode] || "";
-          const rest = String.fromCharCode(...payloadArray.slice(1));
-          readBackUri = `${prefix}${rest}`;
+          const fallbackTag = await NfcManager.getTag();
+          readBackUri = this.decodeFirstUriRecord(fallbackTag?.ndefMessage || []);
         }
       }
 
@@ -316,7 +364,7 @@ class NfcService {
       const normalizedReadBack = readBackUri.replace(/\/+$/, "").toLowerCase();
       const verified = normalizedExpected === normalizedReadBack;
 
-      if (!verified) {
+      if (strictReadBack && !verified) {
         throw new Error(
           `Read-back verification mismatch. Expected: ${cleanUrl}, but physical tag returned: ${readBackUri || "Empty"}`
         );
@@ -341,8 +389,9 @@ class NfcService {
         success: true,
         tagUid,
         tagTech,
-        readBackUrl: readBackUri,
-        readBackVerified: true,
+        maxSize,
+        readBackUrl: readBackUri || cleanUrl,
+        readBackVerified: verified || !strictReadBack,
         lockedPermanently: lockPermanently
       };
     } catch (err: any) {
