@@ -37,6 +37,7 @@ export default function DashboardScreen() {
   const [history, setHistory] = useState<WriteHistoryItem[]>([]);
   const [pendingSyncs, setPendingSyncs] = useState<PendingSyncItem[]>([]);
   const [activeTransfer, setActiveTransfer] = useState<TransferJobPayload | null>(null);
+  const dismissedJobIdsRef = React.useRef<Set<string>>(new Set());
   const [socketConnected, setSocketConnected] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [syncingOffline, setSyncingOffline] = useState(false);
@@ -61,7 +62,12 @@ export default function DashboardScreen() {
         if (res.ok) {
           const data = await res.json();
           if (data.jobs && data.jobs.length > 0) {
-            setActiveTransfer(data.jobs[0]);
+            const nextVisible = data.jobs.find(
+              (j: TransferJobPayload) => !dismissedJobIdsRef.current.has(j.jobId)
+            );
+            setActiveTransfer(nextVisible || null);
+          } else {
+            setActiveTransfer(null);
           }
         }
       }
@@ -86,6 +92,9 @@ export default function DashboardScreen() {
       try {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       } catch {}
+      if (job?.jobId) {
+        dismissedJobIdsRef.current.delete(job.jobId);
+      }
       setActiveTransfer(job);
       notificationService.addNotification(
         "New Card Job Transferred",
@@ -282,6 +291,19 @@ export default function DashboardScreen() {
               </View>
               <Text style={styles.transferCardId}>{activeTransfer.cardId}</Text>
             </View>
+            <TouchableOpacity
+              style={styles.transferCloseBtn}
+              activeOpacity={0.7}
+              onPress={() => {
+                if (activeTransfer?.jobId) {
+                  dismissedJobIdsRef.current.add(activeTransfer.jobId);
+                }
+                setActiveTransfer(null);
+              }}
+              accessibilityLabel="Close incoming card transfer"
+            >
+              <MaterialCommunityIcons name="close" size={18} color="#64748B" />
+            </TouchableOpacity>
           </View>
 
           <View style={styles.transferDetails}>
@@ -792,6 +814,15 @@ const styles = StyleSheet.create({
   },
   transferTitleWrap: {
     flex: 1
+  },
+  transferCloseBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: "#F1F5F9",
+    alignItems: "center",
+    justifyContent: "center",
+    alignSelf: "flex-start"
   },
   badgeRow: {
     flexDirection: "row",
