@@ -8,8 +8,10 @@ import {
   ScrollView,
   ActivityIndicator,
   Alert,
-  Platform
+  Platform,
+  RefreshControl
 } from "react-native";
+import { useFocusEffect } from "expo-router";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Haptics from "expo-haptics";
@@ -19,7 +21,13 @@ import {
   PairedSession,
   StaffUser
 } from "../../src/services/storageService";
-import { pairWithPortal, unpairDevice, getDeviceIdentifier } from "../../src/services/pairingService";
+import {
+  pairWithPortal,
+  unpairDevice,
+  getDeviceIdentifier,
+  fetchActivePairedDevices,
+  ActivePairedDevice
+} from "../../src/services/pairingService";
 import { socketService } from "../../src/services/socketService";
 import SanasaAppHeader from "../../src/components/SanasaAppHeader";
 
@@ -28,6 +36,9 @@ export default function PairingScreen() {
   const [pairing, setPairing] = useState<PairedSession | null>(null);
   const [staff, setStaff] = useState<StaffUser | null>(null);
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [socketConnected, setSocketConnected] = useState(false);
+  const [activeDevices, setActiveDevices] = useState<ActivePairedDevice[]>([]);
   const [deviceInfo, setDeviceInfo] = useState<{ deviceId: string; deviceName: string } | null>(null);
 
   const loadPairing = useCallback(async () => {
@@ -37,17 +48,46 @@ export default function PairingScreen() {
     setPairing(p);
     setStaff(s);
     setDeviceInfo(dev);
+
+    if (s?.branch) {
+      const live = await fetchActivePairedDevices(s.branch);
+      setActiveDevices(live.devices);
+      const updatedLocal = await getStoredPairing();
+      if (updatedLocal) {
+        setPairing(updatedLocal);
+      } else if (!live.currentDevicePaired && live.devices.length === 0) {
+        setPairing(null);
+      }
+    }
   }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadPairing();
+    }, [loadPairing])
+  );
 
   useEffect(() => {
     loadPairing();
 
+    const unsubConn = socketService.onConnectionChange((connected) => {
+      setSocketConnected(connected);
+    });
     const unsub = socketService.onPairingUpdate(() => {
       loadPairing();
     });
 
-    return () => unsub();
+    return () => {
+      unsubConn();
+      unsub();
+    };
   }, [loadPairing]);
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await loadPairing();
+    setRefreshing(false);
+  };
 
   const handlePair = async () => {
     const clean = pairingCode.trim().toUpperCase();
@@ -145,6 +185,9 @@ export default function PairingScreen() {
         style={{ flex: 1 }}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={["#10B981"]} />
+        }
       >
         {/* Paired Status Card */}
         {pairing ? (
@@ -266,6 +309,68 @@ export default function PairingScreen() {
         </View>
       )}
 
+      {/* Active Paired Devices on Branch */}
+      {activeDevices.length > 0 && (
+        <View style={styles.activeDevicesCard}>
+          <View style={styles.activeDevicesHeader}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <MaterialCommunityIcons name="devices" size={18} color="#0F2942" />
+              <Text style={styles.activeDevicesTitle}>
+                Active Paired Devices ({activeDevices.length})
+              </Text>
+            </View>
+            <TouchableOpacity onPress={onRefresh} activeOpacity={0.7}>
+              <Text style={styles.refreshLink}>Refresh</Text>
+            </TouchableOpacity>
+          </View>
+
+          {activeDevices.map((dev, idx) => {
+            const isThisPhone = deviceInfo?.deviceId === dev.deviceId;
+            return (
+              <View key={dev.pairingId || dev.deviceId || idx} style={styles.activeDeviceRow}>
+                <View style={styles.activeDeviceTop}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1 }}>
+                    <View
+                      style={[
+                        styles.statusDot,
+                        { backgroundColor: socketConnected || isThisPhone ? "#10B981" : "#3B82F6" }
+                      ]}
+                    />
+                    <Text style={styles.activeDeviceName} numberOfLines={1}>
+                      {dev.deviceName}
+                    </Text>
+                  </View>
+                  {isThisPhone ? (
+                    <View style={styles.thisDeviceBadge}>
+                      <Text style={styles.thisDeviceBadgeText}>THIS PHONE</Text>
+                    </View>
+                  ) : (
+                    <View style={styles.branchDeviceBadge}>
+                      <Text style={styles.branchDeviceBadgeText}>PAIRED</Text>
+                    </View>
+                  )}
+                </View>
+
+                <View style={styles.activeDeviceMeta}>
+                  <Text style={styles.activeDeviceMetaText}>
+                    Branch: <Text style={styles.activeDeviceMetaBold}>{dev.branch}</Text>
+                    {dev.staffName ? ` • Staff: ${dev.staffName}` : ""}
+                  </Text>
+                  <Text style={[styles.activeDeviceMetaText, styles.mono]}>
+                    ID: {dev.deviceId}
+                  </Text>
+                  {dev.pairedAt ? (
+                    <Text style={styles.activeDeviceMetaText}>
+                      Paired: {new Date(dev.pairedAt).toLocaleString()}
+                    </Text>
+                  ) : null}
+                </View>
+              </View>
+            );
+          })}
+        </View>
+      )}
+
       {/* Hardware Diagnostics Pill */}
       {deviceInfo && (
         <View style={styles.diagPill}>
@@ -318,6 +423,91 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: "800",
     color: "#0F2942"
+  },
+  activeDevicesCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 18,
+    padding: 16,
+    marginTop: 14,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    shadowColor: "#0D2A3A",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    elevation: 2,
+    gap: 10
+  },
+  activeDevicesHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: "#F1F5F9"
+  },
+  activeDevicesTitle: {
+    fontSize: 13,
+    fontWeight: "800",
+    color: "#0F2942"
+  },
+  refreshLink: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#2563EB"
+  },
+  activeDeviceRow: {
+    backgroundColor: "#F8FAFC",
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    gap: 6
+  },
+  activeDeviceTop: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8
+  },
+  activeDeviceName: {
+    fontSize: 13,
+    fontWeight: "800",
+    color: "#0F2942",
+    flex: 1
+  },
+  thisDeviceBadge: {
+    backgroundColor: "#DCFCE7",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999
+  },
+  thisDeviceBadgeText: {
+    fontSize: 9,
+    fontWeight: "800",
+    color: "#15803D"
+  },
+  branchDeviceBadge: {
+    backgroundColor: "#DBEAFE",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999
+  },
+  branchDeviceBadgeText: {
+    fontSize: 9,
+    fontWeight: "800",
+    color: "#1D4ED8"
+  },
+  activeDeviceMeta: {
+    gap: 2
+  },
+  activeDeviceMetaText: {
+    fontSize: 11,
+    color: "#64748B"
+  },
+  activeDeviceMetaBold: {
+    fontWeight: "700",
+    color: "#334155"
   },
   overlapSubText: {
     fontSize: 11,

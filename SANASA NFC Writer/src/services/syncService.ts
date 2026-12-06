@@ -64,7 +64,13 @@ export async function verifyBackendAccess(params: {
       })
     });
 
-    const data = await res.json();
+    const rawText = await res.text();
+    let data: any = {};
+    try {
+      data = rawText ? JSON.parse(rawText) : {};
+    } catch {
+      data = { error: `Unexpected server response (HTTP ${res.status})` };
+    }
 
     if (res.ok && data.success) {
       return {
@@ -124,7 +130,13 @@ export async function completeCardWriteAndSync(params: SyncCompleteParams): Prom
       })
     });
 
-    const data = await res.json();
+    const rawText = await res.text();
+    let data: any = {};
+    try {
+      data = rawText ? JSON.parse(rawText) : {};
+    } catch {
+      data = { error: `Unexpected server response (HTTP ${res.status})` };
+    }
 
     if (res.ok && data.success) {
       // Remove any prior pending sync for this card

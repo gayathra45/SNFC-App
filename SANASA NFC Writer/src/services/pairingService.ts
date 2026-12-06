@@ -62,19 +62,91 @@ export async function pairWithPortal(pairingCode: string): Promise<PairResult> {
   }
 }
 
-export async function verifyPairingStatus(branch: string): Promise<boolean> {
+export interface ActivePairedDevice {
+  pairingId: string;
+  deviceId: string;
+  deviceName: string;
+  branch: string;
+  staffId?: string;
+  staffName?: string;
+  pairedAt?: string;
+  lastActiveAt?: string;
+  status?: string;
+}
+
+export async function fetchActivePairedDevices(branch: string): Promise<{
+  paired: boolean;
+  currentDevicePaired: boolean;
+  devices: ActivePairedDevice[];
+}> {
   try {
     const { deviceId } = await getDeviceIdentifier();
     const baseUrl = await getServerUrl();
-    const res = await fetch(`${baseUrl}/api/nfc-card/writer/pairing/status?deviceId=${encodeURIComponent(deviceId)}&branch=${encodeURIComponent(branch)}`);
-    if (res.ok) {
-      const data = await res.json();
-      return Boolean(data.paired);
+    const res = await fetch(
+      `${baseUrl}/api/nfc-card/writer/pairing/status?branch=${encodeURIComponent(branch)}&deviceId=${encodeURIComponent(deviceId)}`
+    );
+    if (!res.ok) {
+      return { paired: false, currentDevicePaired: false, devices: [] };
     }
-    return false;
+    const raw = await res.text();
+    const data = raw ? JSON.parse(raw) : {};
+    const list: ActivePairedDevice[] = [];
+
+    if (Array.isArray(data.pairings)) {
+      for (const p of data.pairings) {
+        list.push({
+          pairingId: p.pairingId || p._id || "",
+          deviceId: p.deviceId || "",
+          deviceName: p.deviceName || "NFC Writer Phone",
+          branch: p.branch || branch,
+          staffId: p.staffId,
+          staffName: p.staffName,
+          pairedAt: p.pairedAt || p.createdAt,
+          lastActiveAt: p.lastActiveAt || p.updatedAt,
+          status: p.status || "Paired"
+        });
+      }
+    } else if (data.pairing) {
+      const p = data.pairing;
+      list.push({
+        pairingId: p.pairingId || p._id || "",
+        deviceId: p.deviceId || "",
+        deviceName: p.deviceName || "NFC Writer Phone",
+        branch: p.branch || branch,
+        staffId: p.staffId,
+        staffName: p.staffName,
+        pairedAt: p.pairedAt || p.createdAt,
+        lastActiveAt: p.lastActiveAt || p.updatedAt,
+        status: p.status || "Paired"
+      });
+    }
+
+    const currentDevice = list.find((d) => d.deviceId === deviceId) || (data.paired && list.length === 1 ? list[0] : null);
+    if (currentDevice) {
+      await storePairing({
+        pairingId: currentDevice.pairingId,
+        branch: currentDevice.branch,
+        staffId: currentDevice.staffId || "",
+        staffName: currentDevice.staffName || "Branch Staff",
+        deviceId: currentDevice.deviceId,
+        deviceName: currentDevice.deviceName,
+        pairedAt: currentDevice.pairedAt || new Date().toISOString()
+      });
+    }
+
+    return {
+      paired: Boolean(data.paired || list.length > 0),
+      currentDevicePaired: Boolean(currentDevice),
+      devices: list
+    };
   } catch {
-    return false;
+    return { paired: false, currentDevicePaired: false, devices: [] };
   }
+}
+
+export async function verifyPairingStatus(branch: string): Promise<boolean> {
+  const res = await fetchActivePairedDevices(branch);
+  return res.paired;
 }
 
 export async function unpairDevice(): Promise<void> {

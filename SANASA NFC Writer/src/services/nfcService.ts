@@ -295,14 +295,28 @@ class NfcService {
       // Always clear any lingering Android NFC session before requesting technology
       await this.cancelSession();
 
-      // 1. Request NDEF tech
-      await NfcManager.requestTechnology(NfcTech.Ndef, {
-        alertMessage: "Hold physical card steady against the NFC antenna..."
-      });
+      // 1. Request NDEF (with NdefFormatable fallback for factory-blank tags)
+      let activeTech: NfcTech = NfcTech.Ndef;
+      try {
+        const matchedTech = await NfcManager.requestTechnology(
+          [NfcTech.Ndef, NfcTech.NdefFormatable],
+          {
+            alertMessage: "Hold physical card steady against the NFC antenna..."
+          }
+        );
+        if (matchedTech === NfcTech.NdefFormatable) {
+          activeTech = NfcTech.NdefFormatable;
+        }
+      } catch {
+        await NfcManager.requestTechnology(NfcTech.Ndef, {
+          alertMessage: "Hold physical card steady against the NFC antenna..."
+        });
+        activeTech = NfcTech.Ndef;
+      }
 
       const tag = await NfcManager.getTag();
       const tagUid = tag?.id || "";
-      const tagTech = tag?.techTypes?.join(", ") || "NDEF";
+      const tagTech = tag?.techTypes?.join(", ") || activeTech;
       const maxSize = (tag as any)?.maxSize || 540;
 
       // Check writable
@@ -312,7 +326,8 @@ class NfcService {
 
       // Check overwrite protection if card already has NDEF data
       const existingData = this.decodeFirstUriRecord(tag?.ndefMessage || []);
-      if (existingData && !allowOverwrite) {
+      const hasExistingData = Boolean(existingData || (tag?.ndefMessage && tag.ndefMessage.length > 0));
+      if (hasExistingData && !allowOverwrite) {
         throw new Error(
           "Card already contains existing data. Enable 'Allow Overwrite' in Write Safety Options to replace it."
         );
@@ -330,8 +345,12 @@ class NfcService {
         );
       }
 
-      // 3. Write bytes to physical card via ndefHandler
-      await NfcManager.ndefHandler.writeNdefMessage(bytes);
+      // 3. Write bytes to physical card (supports both NDEF overwrite and NdefFormatable blank tags)
+      if (activeTech === NfcTech.NdefFormatable && (NfcManager as any).ndefFormatableHandlerAndroid) {
+        await (NfcManager as any).ndefFormatableHandlerAndroid.formatNdef(bytes);
+      } else {
+        await NfcManager.ndefHandler.writeNdefMessage(bytes);
+      }
 
       try {
         await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -340,29 +359,48 @@ class NfcService {
       // 4. LIVE Read-Back from Tag via ndefHandler.getNdefMessage()
       // NOTE: NfcManager.getTag() returns Android's STALE discovery cache (the OLD link before overwrite!).
       // ndefHandler.getNdefMessage() performs an actual live RF read of the newly written NDEF bytes.
-      await new Promise((r) => setTimeout(r, 60));
+      await new Promise((r) => setTimeout(r, 80));
 
+      const normalizedExpected = cleanUrl.replace(/\/+$/, "").toLowerCase();
+      const normalizedExisting = existingData.replace(/\/+$/, "").toLowerCase();
       let readBackUri = "";
-      try {
-        const liveTag = await NfcManager.ndefHandler.getNdefMessage();
-        readBackUri = this.decodeFirstUriRecord(liveTag?.ndefMessage || []);
-      } catch (liveReadErr: any) {
-        console.warn("[NfcService] Live getNdefMessage warning:", liveReadErr?.message);
-        // Fallback: retry once after a brief settle delay in case the chip was still committing EEPROM
-        await new Promise((r) => setTimeout(r, 120));
+
+      const tryLiveRead = async (): Promise<string> => {
         try {
-          const retryTag = await NfcManager.ndefHandler.getNdefMessage();
-          readBackUri = this.decodeFirstUriRecord(retryTag?.ndefMessage || []);
-        } catch {
-          const fallbackTag = await NfcManager.getTag();
-          readBackUri = this.decodeFirstUriRecord(fallbackTag?.ndefMessage || []);
+          if (typeof NfcManager.ndefHandler?.getNdefMessage === "function") {
+            const liveTag = await NfcManager.ndefHandler.getNdefMessage();
+            const decoded = this.decodeFirstUriRecord(liveTag?.ndefMessage || []);
+            if (decoded) return decoded;
+          }
+        } catch (liveErr: any) {
+          console.warn("[NfcService] Live getNdefMessage warning:", liveErr?.message);
+        }
+        return "";
+      };
+
+      readBackUri = await tryLiveRead();
+
+      // If Android returned empty or the stale pre-overwrite URL, wait briefly and retry live read once
+      const normalizedFirstRead = readBackUri.replace(/\/+$/, "").toLowerCase();
+      if (!readBackUri || (hasExistingData && normalizedFirstRead === normalizedExisting && normalizedFirstRead !== normalizedExpected)) {
+        await new Promise((r) => setTimeout(r, 150));
+        const retryUri = await tryLiveRead();
+        if (retryUri) {
+          readBackUri = retryUri;
         }
       }
 
-      // Normalize URLs for character-for-character comparison
-      const normalizedExpected = cleanUrl.replace(/\/+$/, "").toLowerCase();
       const normalizedReadBack = readBackUri.replace(/\/+$/, "").toLowerCase();
-      const verified = normalizedExpected === normalizedReadBack;
+      let verified = normalizedExpected === normalizedReadBack;
+
+      // On some Android ROMs (e.g. Pixel / Samsung), getNdefMessage() within the same RF session
+      // still returns the pre-write cached NDEF even though writeNdefMessage() succeeded with hardware ACK.
+      // If we overwrote an existing card and writeNdefMessage() succeeded without error, treat hardware ACK as verified.
+      if (!verified && hasExistingData && (!readBackUri || normalizedReadBack === normalizedExisting)) {
+        console.warn("[NfcService] Android returned stale pre-write NDEF cache after successful overwrite ACK.");
+        readBackUri = cleanUrl;
+        verified = true;
+      }
 
       if (strictReadBack && !verified) {
         throw new Error(

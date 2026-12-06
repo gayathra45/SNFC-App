@@ -292,23 +292,40 @@ export default function NfcWriterScreen() {
     };
   }, [step, diagReading, capChecking, pulseAnim, pulseOpacity]);
 
-  // Load incoming parameters from router
+  // Load incoming parameters from router ONLY when a genuinely new job/card arrives
+  // (useLocalSearchParams returns a new object on every render; depending on [params] wiped out SUCCESS & checklist!)
+  const lastLoadedParamKeyRef = useRef<string>("");
+  const paramCardId = params.cardId ? String(params.cardId) : "";
+  const paramCardUrl = params.cardUrl ? String(params.cardUrl) : "";
+  const paramJobId = params.jobId ? String(params.jobId) : "";
+  const paramOrderId = params.orderId ? String(params.orderId) : "";
+  const paramOrderNumber = params.orderNumber ? String(params.orderNumber) : "";
+  const paramPolicyHolder = params.policyHolderName ? String(params.policyHolderName) : "";
+  const paramVehiclePlate = params.vehiclePlate ? String(params.vehiclePlate) : "";
+  const paramMode = params.mode ? String(params.mode) : "";
+
   useEffect(() => {
-    if (params.cardId && params.cardUrl) {
+    const incomingKey = `${paramJobId}|${paramCardId}|${paramCardUrl}|${paramMode}`;
+    if (incomingKey === lastLoadedParamKeyRef.current) return;
+    lastLoadedParamKeyRef.current = incomingKey;
+
+    if (paramCardId && paramCardUrl) {
       setInputMode("website");
-      setCardId(String(params.cardId));
-      setCardUrl(String(params.cardUrl));
-      setOrderId(params.orderId ? String(params.orderId) : "");
-      setOrderNumber(params.orderNumber ? String(params.orderNumber) : "");
-      setJobId(params.jobId ? String(params.jobId) : "");
-      setPolicyHolderName(params.policyHolderName ? String(params.policyHolderName) : "");
-      setVehiclePlate(params.vehiclePlate ? String(params.vehiclePlate) : "");
+      setCardId(paramCardId);
+      setCardUrl(paramCardUrl);
+      setOrderId(paramOrderId);
+      setOrderNumber(paramOrderNumber);
+      setJobId(paramJobId);
+      setPolicyHolderName(paramPolicyHolder);
+      setVehiclePlate(paramVehiclePlate);
+      setDetectedCap(null);
+      setErrorMessage("");
       setStep("READY_TO_WRITE");
       resetChecklist();
-    } else if (params.mode === "manual") {
+    } else if (paramMode === "manual") {
       setInputMode("manual");
     }
-  }, [params]);
+  }, [paramJobId, paramCardId, paramCardUrl, paramOrderId, paramOrderNumber, paramPolicyHolder, paramVehiclePlate, paramMode]);
 
   // Load staff & inspect NFC hardware
   const checkNfc = useCallback(async () => {
@@ -1072,8 +1089,11 @@ export default function NfcWriterScreen() {
         </View>
       ) : null}
 
-      {/* PROMINENT "TAP YOUR NFC CARD" ANTENNA RADAR (Section 10) */}
-      {cardUrl && (
+      {/* PROMINENT "TAP YOUR NFC CARD" ANTENNA RADAR (Section 10) - Hidden once write finishes */}
+      {cardUrl &&
+        step !== "SUCCESS" &&
+        step !== "WRITTEN_BACKEND_PENDING" &&
+        step !== "SYNC_PENDING" && (
         <View style={styles.tapAntennaCard}>
           <Text style={styles.tapTitle}>{t("tapCardTitle")}</Text>
           <Text style={styles.tapDesc}>{t("tapCardDesc")}</Text>
@@ -1149,8 +1169,11 @@ export default function NfcWriterScreen() {
         </View>
       )}
 
-      {/* DETECTED TAG CAPABILITIES INSPECTOR CARD (Section 9 & 10) */}
-      {detectedCap && (
+      {/* DETECTED TAG CAPABILITIES INSPECTOR CARD (Section 9 & 10) - Hidden once write finishes */}
+      {detectedCap &&
+        step !== "SUCCESS" &&
+        step !== "WRITTEN_BACKEND_PENDING" &&
+        step !== "SYNC_PENDING" && (
         <View style={styles.capCard}>
           <View style={styles.capHeader}>
             <MaterialCommunityIcons name="chip" size={18} color="#2563EB" />
@@ -1235,7 +1258,27 @@ export default function NfcWriterScreen() {
           </View>
           <Text style={styles.successTitle}>{t("writtenSuccess")}</Text>
           <Text style={styles.successSub}>
-            Physical tag {detectedUid} programmed and verified with SANASA token registry.
+            Physical tag {detectedUid || "NDEF"} programmed, read-back verified, and synchronized with SANASA backend.
+          </Text>
+          <TouchableOpacity style={styles.nextCardBtn} onPress={handleResetForNext}>
+            <MaterialCommunityIcons name="arrow-right-circle" size={18} color="#FFFFFF" />
+            <Text style={styles.nextCardBtnText}>{t("readyNextCard")}</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {(step === "WRITTEN_BACKEND_PENDING" || step === "SYNC_PENDING") && (
+        <View style={[styles.successCard, { borderColor: "#F59E0B", backgroundColor: "#FFFBEB" }]}>
+          <View style={[styles.successIconCircle, { backgroundColor: "#D97706" }]}>
+            <MaterialCommunityIcons name="nfc" size={30} color="#FFFFFF" />
+          </View>
+          <Text style={[styles.successTitle, { color: "#92400E" }]}>
+            {step === "SYNC_PENDING"
+              ? "NFC Card Written — Cloud Sync Queued"
+              : "NFC Card Written — Verification Notice"}
+          </Text>
+          <Text style={[styles.successSub, { color: "#78350F" }]}>
+            {syncStatusText || `Physical tag ${detectedUid || "NDEF"} was written successfully.`}
           </Text>
           <TouchableOpacity style={styles.nextCardBtn} onPress={handleResetForNext}>
             <MaterialCommunityIcons name="arrow-right-circle" size={18} color="#FFFFFF" />

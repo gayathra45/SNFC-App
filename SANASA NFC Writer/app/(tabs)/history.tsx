@@ -7,8 +7,10 @@ import {
   TouchableOpacity,
   Alert,
   Share,
-  Platform
+  Platform,
+  RefreshControl
 } from "react-native";
+import { useFocusEffect } from "expo-router";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import * as Device from "expo-device";
 import {
@@ -31,6 +33,7 @@ export default function HistoryScreen() {
   const [nfcDiag, setNfcDiag] = useState<NfcDiagnosticStatus | null>(null);
   const [serverUrl, setServerUrl] = useState<string>("");
   const [filter, setFilter] = useState<"All" | "Success" | "Failed" | "Sync Pending">("All");
+  const [refreshing, setRefreshing] = useState(false);
 
   const loadAll = useCallback(async () => {
     const hist = await getWriteHistory();
@@ -46,9 +49,21 @@ export default function HistoryScreen() {
     setServerUrl(url);
   }, []);
 
+  useFocusEffect(
+    useCallback(() => {
+      loadAll();
+    }, [loadAll])
+  );
+
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await loadAll();
+    setRefreshing(false);
+  };
 
   const handleClearHistory = () => {
     Alert.alert(
@@ -142,6 +157,9 @@ export default function HistoryScreen() {
         style={{ flex: 1 }}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={["#10B981"]} />
+        }
       >
         {/* Diagnostics Card */}
         <View style={styles.diagCard}>
