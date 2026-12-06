@@ -11,11 +11,11 @@
 
 <!-- Modern Call-To-Action Button Pills -->
 <p align="center">
-  <a href="https://expo.dev/accounts/gayathra45/projects/s-nfc-writer/builds/ebe24e03-d0c8-40e2-b34c-2b8176c91676" target="_blank">
+  <a href="https://expo.dev/accounts/gayathra45/projects/s-nfc-writer/builds/c9426de1-0707-4740-b702-30b739987bd1" target="_blank">
     <img src="https://img.shields.io/badge/💳_DOWNLOAD_S--NFC_WRITER_APK-3b82f6?style=for-the-badge&logo=nfc&logoColor=white" alt="Download S-NFC Writer APK" />
   </a>
   &nbsp;
-  <a href="https://expo.dev/accounts/gayathra45/projects/sclaim-go/builds/916967fe-0e8e-4269-9298-291be2280b46" target="_blank">
+  <a href="https://expo.dev/accounts/gayathra45/projects/sclaim-go/builds/72173499-7f66-4f67-93fa-afab07a7791d" target="_blank">
     <img src="https://img.shields.io/badge/📱_DOWNLOAD_SCLAIM_GO_APK-10b981?style=for-the-badge&logo=android&logoColor=white" alt="Download SClaim Go APK" />
   </a>
   &nbsp;
@@ -102,8 +102,8 @@ graph TB
 | **Version** | `1.0.0` (Build `1`) |
 | **SDK Framework** | React Native `0.88.1` / Expo SDK `58.0.22` |
 | **Target OS** | Android 7.0+ (API Level 24 to 36) |
-| **Direct APK Download Link** | **[Download S-NFC Writer APK](https://expo.dev/accounts/gayathra45/projects/s-nfc-writer/builds/ebe24e03-d0c8-40e2-b34c-2b8176c91676)** |
-| **EAS Cloud Build Verification** | [Build ebe24e03 on Expo Cloud](https://expo.dev/accounts/gayathra45/projects/s-nfc-writer/builds/ebe24e03-d0c8-40e2-b34c-2b8176c91676) |
+| **Direct APK Download Link** | **[Download S-NFC Writer APK](https://expo.dev/accounts/gayathra45/projects/s-nfc-writer/builds/c9426de1-0707-4740-b702-30b739987bd1)** |
+| **EAS Cloud Build Verification** | [Build c9426de1 on Expo Cloud](https://expo.dev/accounts/gayathra45/projects/s-nfc-writer/builds/c9426de1-0707-4740-b702-30b739987bd1) |
 | **Dedicated GitHub Repository** | [https://github.com/gayathra45/SNFC-App](https://github.com/gayathra45/SNFC-App) |
 | **Main Insurance System Repository**| [https://github.com/gayathra45/SanasaInsuarance](https://github.com/gayathra45/SanasaInsuarance) |
 
