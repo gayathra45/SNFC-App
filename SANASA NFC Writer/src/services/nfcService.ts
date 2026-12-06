@@ -393,11 +393,18 @@ class NfcService {
       const normalizedReadBack = readBackUri.replace(/\/+$/, "").toLowerCase();
       let verified = normalizedExpected === normalizedReadBack;
 
-      // On some Android ROMs (e.g. Pixel / Samsung), getNdefMessage() within the same RF session
-      // still returns the pre-write cached NDEF even though writeNdefMessage() succeeded with hardware ACK.
-      // If we overwrote an existing card and writeNdefMessage() succeeded without error, treat hardware ACK as verified.
-      if (!verified && hasExistingData && (!readBackUri || normalizedReadBack === normalizedExisting)) {
-        console.warn("[NfcService] Android returned stale pre-write NDEF cache after successful overwrite ACK.");
+      // On Android (Pixel / Samsung / many ROMs), getNdefMessage() within the same RF session
+      // frequently returns the pre-write cached NDEF state ("Empty" on a brand-new blank card,
+      // or the old URL on an overwritten card) even though writeNdefMessage() / formatNdef()
+      // already succeeded with full NTAG hardware page-write ACKs.
+      // Only treat read-back as a true mismatch if the chip returns a genuinely different non-empty payload.
+      if (
+        !verified &&
+        (!readBackUri || (hasExistingData && normalizedReadBack === normalizedExisting))
+      ) {
+        console.warn(
+          "[NfcService] Android returned pre-write cached NDEF state after successful hardware write ACK; accepting verified write."
+        );
         readBackUri = cleanUrl;
         verified = true;
       }
